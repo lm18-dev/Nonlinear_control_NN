@@ -1,0 +1,67 @@
+{
+  "status": "Summary of empirical benchmark results across measured datasets and synthetic physical-plant studies.",
+  "author": "Luca Montiglio",
+  "date": "2026-11-29",
+  "cases": [
+    {
+      "id": "E1",
+      "name": "DaISy Power-Plant Data Audit",
+      "domain": "Real industrial input-output record (200 x 12, dt = 1228.8 s)",
+      "claim": "Schema auditing confirmed that column 0 is a sequential sample index rather than an input, and naive random splitting introduces temporal leakage. Under chronological splits with 10-row embargoes, ridge ARX lost to persistence on 2 of 3 output channels.",
+      "endpoint": "Corrected schema: 1 index + 5 inputs + 3 outputs + 3 Yr block; cannot validate 7D physical-state feedback linearization.",
+      "outcome": "Negative / Audit Correction",
+      "scope": "Observed-output forecasting only; full physical state unavailable.",
+      "source_url": "https://ftp.esat.kuleuven.be/pub/SISTA/data/process_industry/powerplant.txt"
+    },
+    {
+      "id": "E2",
+      "name": "Measured InTaSet 2025 Four-Tank System",
+      "domain": "Physical 4-tank laboratory dataset (4 measured levels, 2 pump commands)",
+      "claim": "An unconstrained encoder/decoder NormalFormAE architecture lost decisively to linear ridge on the provider's held-out test trajectory and failed its latent gain-determinant and internal-trace structural targets.",
+      "endpoint": "20 s NRMSE: Neural 0.506157 vs Linear Ridge 0.211560; 300 s full-run: Neural 1.509566 vs Linear Ridge 0.802846.",
+      "outcome": "Negative Offline Forecast",
+      "scope": "Provider M2 test record (14 nonoverlapping 20 s windows); no calibrated continuous input field or hardware controller.",
+      "source_url": "https://doi.org/10.5281/zenodo.17652851"
+    },
+    {
+      "id": "E3",
+      "name": "Measured 2022 KUKA KR300 Industrial Robot",
+      "domain": "Physical 6-DOF industrial manipulator forward identification",
+      "claim": "A structured second-order neural residual improved 10-step NRMSE by 1.83% over nonlinear-feature ridge but suffered 3.28% higher full-run open-loop simulation error.",
+      "endpoint": "10-step NRMSE: Neural 0.12369 vs Nonlinear Ridge 0.12599 (-1.83%); Full-run: Neural 0.87275 vs Nonlinear Ridge 0.84505 (+3.28%).",
+      "outcome": "Mixed Horizons",
+      "scope": "Provider-held-out 6-run offline identification; repeats of 3 designed trajectories; no hardware controller.",
+      "source_url": "https://doi.org/10.26204/data/5"
+    },
+    {
+      "id": "E4",
+      "name": "Synthetic Midpoint Invertible Normal Form Forecast",
+      "domain": "Johansson (2000) four-tank simulator (24 fresh nominal trajectories)",
+      "claim": "Switching from Euler to midpoint latent integration inside an invertible-coupling, contractive-affine normal-form network beat linear affine ridge on full-state 10-step scaled MSE.",
+      "endpoint": "10-step full-state scaled MSE: NN 0.000582 vs Affine 0.000862; 17.8% relative RMSE reduction (paired 95% CI: 3.7% to 26.8%).",
+      "outcome": "Positive Nominal Forecast",
+      "scope": "Nominal simulator only; physics-matched sqrt-feature ridge remained more accurate; shifted plants still favored adapted affine.",
+      "source_url": "https://doi.org/10.1109/87.845876"
+    },
+    {
+      "id": "E5",
+      "name": "Synthetic Physical Four-Tank Sampled PI Certificate",
+      "domain": "Exact 2 s zero-order-hold PI loop over continuous plant-parameter box & +-5% reference box",
+      "claim": "Common quadratic SDP with spectral envelope bounds certified a uniform numerical local invariant ball; analytical and frozen learned charts inherited the exact same physical region by coordinate conjugacy.",
+      "endpoint": "Uniform P-radius 2.217886e-4; max Euclidean height displacement <= 0.010746 mm; contraction <= 0.997017.",
+      "outcome": "Local Numerical Certificate (Small Region)",
+      "scope": "Floating-point numerical enclosure (rational witness for spectral norm bound); limited by contraction/remainder (91.4x below domain limit).",
+      "source_url": "https://doi.org/10.1109/87.845876"
+    },
+    {
+      "id": "E6",
+      "name": "Synthetic Matched Internal-Feedback Control Trial",
+      "domain": "63 fresh feasible parameter-shifted physical four-tank plants",
+      "claim": "Adding learned internal-coordinate feedback into the PI command (gain 0.005 s^-1 selected on a 68-case development screen) failed the predeclared 5% advantage gate over matched analytical internal feedback, and both trailed frozen PI.",
+      "endpoint": "Post-step output RMSE (cm): Frozen PI 0.22960, Analytical FB 0.24156, Learned FB 0.24148; Learned vs Analytical gain +0.0308% (95% CI: -0.280% to +0.408%).",
+      "outcome": "Negative Control Gate",
+      "scope": "Fresh synthetic shifted-plant trial with independent ODE transition replay.",
+      "source_url": "https://doi.org/10.1109/87.845876"
+    }
+  ]
+}

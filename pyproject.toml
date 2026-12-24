@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "normalform-verification-toolkit"
+version = "1.0.0"
+description = "Theory, portable Python toolkit, and executable notebooks for learned nonlinear normal forms, contracting internal dynamics, and conditional stability verification."
+readme = "README.md"
+authors = [{name = "Luca Montiglio"}]
+requires-python = ">=3.10"
+license = {text = "MIT"}
+keywords = [
+    "nonlinear-control",
+    "feedback-linearization",
+    "normal-form",
+    "contraction-theory",
+    "deep-learning",
+    "system-identification",
+    "zero-dynamics",
+    "lyapunov-stability",
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "torch>=2.0",
+    "matplotlib>=3.7",
+    "nbformat>=5.9",
+]
+
+[project.optional-dependencies]
+notebooks = ["jupyterlab>=4.0", "nbconvert>=7.10", "ipykernel>=6.25"]
+dev = ["pytest>=7.4"]
+
+[tool.setuptools.packages.find]
+include = ["normalform_toolkit*"]

@@ -1,0 +1,33 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Jupyter & caches
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+
+# LaTeX build artifacts (keep .tex and compiled .pdf)
+dissertation/*.aux
+dissertation/*.log
+dissertation/*.out
+dissertation/*.toc
+dissertation/*.bbl
+dissertation/*.blg
+dissertation/*.fls
+dissertation/*.fdb_latexmk
+dissertation/*.synctex.gz
+
+# Secrets & OS files
+.ssh/
+*.key
+*.pem
+.env
+.DS_Store
+Thumbs.db

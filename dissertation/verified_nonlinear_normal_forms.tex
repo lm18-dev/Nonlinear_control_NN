@@ -1,0 +1,431 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,array,graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!55!black,
+  urlcolor=blue!55!black,
+  citecolor=blue!55!black,
+  pdftitle={Verified Nonlinear Normal Forms: Theory, Contracting Neural Architectures, and an Auditable Control Toolbox},
+  pdfauthor={Luca Montiglio}
+}
+\usepackage{microtype}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\norm}[1]{\left\lVert #1\right\rVert}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\sym}{\operatorname{sym}}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\spn}{\operatorname{span}}
+
+\title{\textbf{Verified Nonlinear Normal Forms}\\[3mm]
+\large Differential-Geometric Theory, Contracting Neural Architectures,\\
+and an Auditable Control Toolbox}
+\author{Luca Montiglio\\
+\small Mathematical Engineering, Politecnico di Milano}
+\date{Version 1.0 \quad---\quad 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Learning a normal-form coordinate transformation from data promises to expose
+input-driven external dynamics and input-free internal dynamics for nonlinear
+MIMO control. Yet enforcing an input-free latent block inside a neural network
+does not by itself establish a valid diffeomorphism of the physical plant,
+predictive superiority over simple baselines, or closed-loop stability.
+Integrating differential-geometric nonlinear control with physics-informed deep
+learning, this monograph establishes a complete theoretical and experimental
+contract. Starting from Lie derivatives, vector relative degree, Frobenius
+involutivity, zero dynamics, cascade stability, and contraction theory, we:
+(i)~relate autoencoder reconstruction to local invertibility via a derivative-cycle
+singular-value bound and exact invertible coupling charts ($\det DT \equiv 1$);
+(ii)~prove global fixed-output contraction and continuous residual-tube bounds
+for an operator-norm-constrained nonaffine internal network;
+(iii)~prove a plant-specific geometric obstruction showing that no common $C^1$
+input-invariant chart preserving the lower-tank outputs of Johansson's
+quadruple-tank process can make its internal vector-field family exactly affine
+on any open positive-height domain; and
+(iv)~state a conditional regional sampled-loop stability theorem together with
+the exact coordinate-conjugacy principle.
+We then synthesize empirical results across measured industrial and laboratory
+datasets alongside controlled simulation studies---reporting both positive
+nominal results and negative real-data and closed-loop control outcomes---and
+document the accompanying Python library and eight-notebook workflow for
+adapting these methods to new nonlinear plants.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction, Problem Formulation, and Scope}
+Consider a smooth, fully observed, input-affine continuous-time plant on an
+open operating domain $\mathcal{X}\subset\R^n$:
+\begin{equation}\label{eq:plant}
+  \dot{x} = f_p(x) + G_p(x)\,u + w, \qquad y = h(x) \in \R^m, \qquad
+  x \in \mathcal{X}, \quad u \in \mathcal{U} \subset \R^m,
+\end{equation}
+where $p \in \mathcal{P}$ denotes constant uncertain physical parameters,
+$G_p(x) = [g_1(x),\ldots,g_m(x)]$, $w(t)$ is a bounded disturbance, and $u(t)$
+is applied piecewise constantly under zero-order hold (ZOH) with period
+$\Delta t > 0$.
+
+A learned normal-form model seeks a coordinate map
+$T_\theta(x) = (\eta, \xi) \in \R^r \times \R^{n-r}$ (with $r = n - m$ in the
+vector relative-degree $(1,\dots,1)$ setting) and structured latent dynamics
+\begin{equation}\label{eq:nf-surrogate}
+  \dot{\eta} = q_\theta(\eta, \xi), \qquad
+  \dot{\xi} = a_\theta(\eta, \xi) + B_\theta(\eta, \xi)\,u.
+\end{equation}
+For \eqref{eq:nf-surrogate} to represent an \emph{exact physical normal form}
+of \eqref{eq:plant}, three geometric identities must hold simultaneously on a
+specified domain $\mathcal{D}_p \subset \mathcal{X}$ \cite{notes_forms,isidori1995,montiglio2026report}:
+\begin{equation}\label{eq:consistency}
+  \det DT_\theta(x) \neq 0, \qquad
+  DT_\theta(x)\,f_p(x) = \begin{bmatrix} q_\theta(T_\theta(x)) \\ a_\theta(T_\theta(x)) \end{bmatrix}, \qquad
+  DT_\theta(x)\,G_p(x) = \begin{bmatrix} 0_{r\times m} \\ B_\theta(T_\theta(x)) \end{bmatrix},
+\end{equation}
+with $B_\theta(T_\theta(x))$ nonsingular. Crucially, a neural encoder can
+impose $\partial q_\theta / \partial u \equiv 0$ in its own latent equation
+while failing all three physical identities. Throughout this work we therefore
+keep three questions logically distinct:
+\begin{enumerate}
+  \item \textbf{Geometric realizability:} Does an exact chart exist on $\mathcal{D}_p$,
+        and does the learned map approximate invertibility and $D\eta\,G_p = 0$?
+  \item \textbf{Held-out predictive quality:} Does the structured neural model
+        outperform leak-free persistence, linear, nonlinear, and physics-basis
+        baselines across multi-step horizons and independent test trajectories?
+  \item \textbf{Physical closed-loop stability:} Under exact sample-and-hold
+        actuation, clipping, anti-windup, and physical residual $\Delta$, what
+        regional invariant neighborhood is certified for the \emph{actual plant}?
+\end{enumerate}
+
+\section{Differential-Geometric Control Background}
+\subsection{Lie Derivatives, Relative Degree, and Frobenius Involutivity}
+For a smooth scalar function $\lambda:\mathcal{X}\to\R$ and vector field
+$f:\mathcal{X}\to\R^n$, the Lie derivative is
+$L_f\lambda(x) = D\lambda(x)f(x)$, defined recursively by
+$L_f^k\lambda = L_f(L_f^{k-1}\lambda)$ with $L_f^0\lambda = \lambda$
+\cite[Sec.~2]{notes_forms}, \cite[Ch.~1]{isidori1995}, \cite[Sec.~13.2]{khalil2002}.
+A MIMO system \eqref{eq:plant} has \emph{vector relative degree}
+$(r_1,\dots,r_m)$ at $x_0$ if $L_{g_j}L_f^k h_i(x)=0$ for all $k<r_i-1$,
+$1\le i,j\le m$, and the $m\times m$ decoupling matrix
+$B_{ij}(x) = L_{g_j}L_f^{r_i-1}h_i(x)$ is nonsingular near $x_0$
+\cite[Sec.~5.1]{isidori1995}, \cite[Ch.~9]{sastry1999}.
+
+When $r = n - \sum_{i=1}^m r_i > 0$, completing $\xi$ with $r$ input-annihilating
+internal coordinates $\eta = \phi(x)$ solving $D\phi(x)G_p(x)=0$ requires an
+integrability condition. While any one-dimensional SISO input distribution is
+automatically involutive \cite[Secs.~6.2, 18.3]{notes_forms}, for $m\ge 2$ the
+existence of local invariants $\phi$ is governed by Frobenius' theorem
+\cite[Sec.~18]{notes_forms}, \cite[Thm.~1.4.1]{isidori1995}, \cite[Ch.~2]{nijmeijer1990}:
+a smooth constant-rank distribution $\Delta(x)=\spn\{g_1(x),\dots,g_m(x)\}$ is
+locally integrable if and only if it is \emph{involutive}, i.e., every Lie
+bracket $[g_i,g_j](x) = Dg_j(x)g_i(x) - Dg_i(x)g_j(x)$ lies in $\Delta(x)$.
+For example, $g_1=(1,0,x_2)^T$ and $g_2=(0,1,0)^T$ yield
+$[g_1,g_2]=(0,0,-1)^T\notin\spn\{g_1,g_2\}$ at $x_2=0$, providing a clean
+non-integrable counterexample checked numerically in Notebook~02. Moreover,
+nonsingularity of $DT(x)$ everywhere certifies only a \emph{local}
+diffeomorphism; global invertibility additionally requires $T$ to be proper
+(Hadamard's theorem, \cite[Sec.~14]{notes_forms}).
+
+\subsection{Zero Dynamics, Cascade Peaking, and Nonlinear Stabilization}
+Restricting the normal form to the zero-output manifold
+$Z^*=\{x:\xi(x)=0\}$ under the equivalent control $u^*=-B^{-1}a$ yields the
+\emph{zero dynamics} $\dot{\eta} = q_p(\eta,0)$ \cite[Secs.~10, 16]{notes_forms}.
+The plant is locally minimum phase when the relevant equilibrium of the zero
+dynamics is asymptotically stable. Crucially, as detailed in the stabilization
+lecture notes \cite[Secs.~4--8]{notes_stab} and \cite[Ch.~13]{khalil2002},
+partial feedback linearization produces a cascade $(\eta,\xi)$ in which
+aggressive external stabilization can trigger the \emph{peaking phenomenon} and
+finite-time escape (cf.\ Examples~9.7 and 9.8 in \cite{notes_stab} and
+\cite[Sec.~9.5]{sastry1999}). Regional or global cascade stability requires
+input-to-state stability (ISS) of the internal subsystem \cite{sontag2008} and
+explicit robustness to matched/unmatched model mismatch \cite[Sec.~5]{notes_stab},
+\cite{slotine1991}. Alternative constructive paradigms---passivity-based energy
+shaping \cite[Secs.~9--11]{notes_stab}, recursive strict-feedback backstepping
+\cite[Secs.~13--16]{notes_stab}, \cite{notes_webeep}, and Control Lyapunov
+Functions via Sontag's universal formula \cite[Sec.~17]{notes_stab},
+\cite{sontag1989}---reinforce that stability claims must rest on explicit
+Lyapunov or contraction inequalities rather than pointwise cancellation alone.
+
+\section{Deep Learning Architectures for Normal Forms}
+\subsection{Autoencoder Surrogates and Local Invertibility}
+In an unconstrained normal-form autoencoder \cite{montiglio2026report}, the
+encoder $T_\theta:\R^n\to\R^n$ and decoder $D_\theta:\R^n\to\R^n$ preserve
+state dimension (coordinate change rather than compression,
+cf.\ \cite[Ch.~14]{goodfellow2016}).
+
+\begin{proposition}[Reconstruction-cycle derivative bound {\cite[Prop.~1]{montiglio2026report}}]\label{prop:cycle}
+Let $T,D:\mathcal{U}\subset\R^n\to\R^n$ be $C^1$ maps. If
+\begin{equation}\label{eq:cycle}
+  \norm{J_D(T(x))\,J_T(x) - I}_2 \le \varepsilon < 1 \qquad \forall x\in\mathcal{U},
+\end{equation}
+then $J_T(x)$ is nonsingular throughout $\mathcal{U}$ with
+\begin{equation}\label{eq:sv-bound}
+  \sigma_{\min}(J_T(x)) \ge \frac{1-\varepsilon}{\norm{J_D(T(x))}_2} > 0,
+\end{equation}
+and $T$ is a local diffeomorphism on $\mathcal{U}$.
+\end{proposition}
+\begin{proof}
+For every unit vector $w\in\R^n$,
+$1-\varepsilon \le \norm{J_D(T(x))J_T(x)w}_2 \le \norm{J_D(T(x))}_2\norm{J_T(x)w}_2$.
+Taking the infimum over $\norm{w}_2=1$ gives \eqref{eq:sv-bound}, and the
+Inverse Function Theorem concludes.
+\end{proof}
+
+Pointwise reconstruction loss on finite samples does not prove \eqref{eq:cycle}.
+To guarantee exact invertibility by construction, \texttt{InvertibleCouplingChart}
+composes a base shear $S$ with RealNVP-style additive coupling layers
+\cite{dinh2017} on internal coordinates conditioned on the physical outputs $\xi$.
+Each coupling block has triangular Jacobian with unit diagonal, yielding an
+exact closed-form inverse ($\varepsilon \equiv 0$) and $\det DT_\theta(x)\equiv 1$
+globally. Furthermore, replacing explicit Euler with second-order midpoint
+(RK2) latent integration reduces $O(\Delta t)$ discretization drift over
+multi-step rollouts \cite{chen2018}.
+
+\subsection{A Contracting, Nonaffine Internal Vector Field}
+Let $K\succ 0$ be symmetric positive definite with $k_0=\lambda_{\min}(K)>0$,
+$r(\xi)$ a smooth reference network, $d=\eta-r(\xi)$, and $0<c<1$. Define
+\begin{equation}\label{eq:contracting-law}
+  q_\theta(\eta,\xi) = -K d + c\,k_0\,\bar{V}\big[\tanh(\bar{W}d + b(\xi)) - \tanh(b(\xi))\big],
+\end{equation}
+where trainable matrices $M\in\{V,W\}$ are Frobenius-normalized as
+$\bar{M}=M/(1+\sqrt{\norm{M}_F^2+10^{-8}})$, enforcing strict operator-norm
+bounds $\norm{\bar{V}}_2<1$ and $\norm{\bar{W}}_2<1$ (related to spectral
+Lipschitz constraints \cite{miyato2018}).
+
+\begin{proposition}[Global fixed-output contraction and error tube]\label{prop:contraction}
+For any fixed $\xi$, the symmetric Jacobian of \eqref{eq:contracting-law} obeys
+\begin{equation}\label{eq:sym-jac}
+  \sym(D_\eta q_\theta(\eta,\xi)) \preceq -(1-c)k_0 I =: -\alpha I \qquad \forall\eta\in\R^r.
+\end{equation}
+Consequently, $\eta=r(\xi)$ is uniquely globally exponentially stable at fixed
+$\xi$, and any two latent trajectories sharing an admissible $\xi(t)$ contract
+at rate at least $\alpha$ \cite{lohmiller1998}. If a physical transformed
+trajectory satisfies $\dot{\eta}_{\rm true} = q_\theta(\eta_{\rm true},\xi(t)) + \Delta(t)$
+with $\norm{\Delta(t)}_2\le\epsilon$ on a common domain while $\eta_{\rm model}$
+uses the same $\xi(t)$, then
+\begin{equation}\label{eq:tube-cont}
+  \norm{\eta_{\rm true}(t)-\eta_{\rm model}(t)}_2
+  \le e^{-\alpha t}\norm{\eta_{\rm true}(0)-\eta_{\rm model}(0)}_2
+  + \frac{\epsilon}{\alpha}\big(1-e^{-\alpha t}\big).
+\end{equation}
+\end{proposition}
+\begin{proof}
+Differentiating the centered residual gives
+$D_r = c k_0 \bar{V}\diag(\operatorname{sech}^2(\bar{W}d+b))\bar{W}$. Since
+$0\le\operatorname{sech}^2(\cdot)\le 1$, $\norm{D_r}_2 \le c k_0$, so adding
+$-K$ yields \eqref{eq:sym-jac}. Integrating $D_\eta q_\theta$ along the line
+segment joining $\eta_{\rm true}$ and $\eta_{\rm model}$ gives the upper Dini
+derivative inequality $D^+ e \le -\alpha e + \epsilon$; applying the scalar
+comparison lemma \cite[Lemma~3.4]{khalil2002} yields \eqref{eq:tube-cont}.
+\end{proof}
+
+\begin{remark}
+For bounded control $\norm{u}\le U$ and fixed chart $T$, the physical mismatch
+entering \eqref{eq:tube-cont} decomposes as
+$\Delta = \big(D\eta\,f_p - q_\theta\big) + D\eta\,G_p\,u + D\eta\,w$,
+so $\norm{\Delta}\le \epsilon_f + \epsilon_G U + \epsilon_w$. This
+construction parallels recent contracting neural dynamics
+\cite{jaffe2024,revay2024}; it provides a latent-model guarantee and does not
+by itself certify the physical closed loop or bound $\epsilon$ from finite data.
+\end{remark}
+
+\section{Affine Internal Obstruction and Physical Zero Dynamics for Four Tanks}
+\subsection{Johansson's Quadruple-Tank Normal Form}
+Consider the positive-height quadruple-tank equations \cite{johansson2000} with
+tank areas $A_i>0$, outlets $a_i>0$, gravity $g>0$, pump gains $k_1,k_2>0$, and
+valve fractions $0<\gamma_1,\gamma_2<1$. Preserving the lower-tank outputs
+$\xi=(h_1,h_2)$, the exact physical input-annihilating shear is
+\begin{equation}\label{eq:tank-shear}
+  e_1 = h_3 - c_2 h_2, \quad e_2 = h_4 - c_1 h_1, \qquad
+  c_2 = \frac{(1-\gamma_2)A_2}{\gamma_2 A_3}, \quad
+  c_1 = \frac{(1-\gamma_1)A_1}{\gamma_1 A_4}.
+\end{equation}
+With $\alpha_i=a_i\sqrt{2g}/A_i$, $\beta_3=a_3\sqrt{2g}/A_1$, and
+$\beta_4=a_4\sqrt{2g}/A_2$, direct substitution gives $De\,G=0$ identically and
+\begin{align}\label{eq:tank-q}
+  q_1(e,\xi) &= -\alpha_3\sqrt{e_1+c_2\xi_2} - c_2\beta_4\sqrt{e_2+c_1\xi_1} + c_2\alpha_2\sqrt{\xi_2},\\
+  q_2(e,\xi) &= -c_1\beta_3\sqrt{e_1+c_2\xi_2} - \alpha_4\sqrt{e_2+c_1\xi_1} + c_1\alpha_1\sqrt{\xi_1}.\nonumber
+\end{align}
+
+\begin{theorem}[No common exact affine internal chart]\label{thm:obstruction}
+For any fixed quadruple-tank plant satisfying the strict parameter conditions
+above, there is no $C^1$ local diffeomorphism $T(h)=(\eta(h),h_1,h_2)$ on any
+nonempty open positive-height region such that both $D\eta(h)G=0$ and
+\begin{equation}\label{eq:affine-int}
+  \dot{\eta} = A(\xi)\,\eta + b(\xi)
+\end{equation}
+hold identically throughout that region, for arbitrary output-dependent
+$A(\xi)$ and $b(\xi)$.
+\end{theorem}
+\begin{proof}
+Work on a sufficiently small product neighborhood in $(e,\xi)$. In $(e,\xi)$
+coordinates the input matrix has zero internal block and nonsingular diagonal
+external block $B$. Writing $\eta = F(e,\xi)$, input annihilation yields
+$D_\xi F\,B = 0$, hence $F(e,\xi)=\psi(e)$ is independent of $\xi$ with
+nonsingular $D\psi$.
+
+Fix $\xi_1$ and pick $m$ distinct nearby values $t_1,\dots,t_m$ for $\xi_2$.
+Suppose $\sum_{j=1}^m \lambda_j q(e,(\xi_1,t_j)) = 0$ on the common
+$e$-neighborhood. Differentiating twice with respect to $e_1$ eliminates all
+$e_2$-dependent and constant terms, leaving the nonzero vector
+$\frac{1}{4}(\alpha_3, c_1\beta_3)^T$ times
+$\sum_{j=1}^m \lambda_j (e_1 + c_2 t_j)^{-3/2} = 0$. Evaluating derivatives of
+orders $k=0,\dots,m-1$ at any $e_1 = x_0$ produces a matrix whose entries are,
+up to nonzero row factors $(-1)^k (3/2)_k$ and column factors
+$(x_0+c_2 t_j)^{-3/2}$, the Vandermonde matrix in the distinct nodes
+$(x_0 + c_2 t_j)^{-1}$. Its determinant is nonzero, so every $\lambda_j=0$.
+
+Pushforward by the fixed diffeomorphism $\psi$ is an invertible linear map on
+vector fields and preserves constant-coefficient linear independence. Since the
+space of affine vector fields on $\R^2$ has dimension $2^2+2=6$ (cf.\ Lie--Scheffers
+generators \cite{carinena2007}), setting $m=7$ gives seven linearly independent
+pushforwards inside a six-dimensional space, contradicting \eqref{eq:affine-int}.
+\end{proof}
+
+Stacking $q(e_i,\xi_j)$ across a common grid of $e_i$ points and distinct
+outputs $\xi_j$ forms a matrix $Q$. Any common-chart affine fit $\widehat{Q}$
+satisfies $\rank(\widehat{Q})\le 6$, so Eckart--Young yields the operational
+lower bound $\norm{Q-\widehat{Q}}_F \ge (\sum_{j>6}\sigma_j(Q)^2)^{1/2}$.
+
+\subsection{Exact Physical Zero-Dynamics Lyapunov Certificate}
+Let $F_i(h_i) = a_i\sqrt{2g h_i}$ and
+$C = \begin{bmatrix} 1/A_3 & c_2/A_2 \\ c_1/A_1 & 1/A_4 \end{bmatrix}$. Then
+$\det C = (\gamma_1+\gamma_2-1)/(\gamma_1\gamma_2 A_3 A_4)$. In the minimum-phase
+regime $\gamma_1+\gamma_2>1$, $P=\diag(C_{21},C_{12})$ makes $PC$ symmetric
+positive definite. For any admissible fixed output $\xi$ admitting a positive
+upper equilibrium $H^*(\xi)=(h_3^*,h_4^*)$, the physical potential
+\begin{equation}\label{eq:tank-lyap}
+  V(H;H^*) = \sum_{i=3,4} P_{ii}\int_{H_i^*}^{H_i}\big(F_i(s)-F_i(H_i^*)\big)\,\dd s
+\end{equation}
+satisfies $\dot{V} = -(F(H)-F(H^*))^T (PC)(F(H)-F(H^*)) < 0$ for all $H\neq H^*$,
+certifying positive invariance and exponential convergence inside the sublevel
+$V < V_{\rm boundary} := \min_i P_{ii} F_i(H_i^*) H_i^* / 3$. Under moving
+outputs $\dot{\xi}\neq 0$, differentiating $H^*(\xi)$ produces the exact
+ISS-type bound $\dot{V} \le -\frac{\lambda}{2}\norm{\Delta F}^2 + \frac{\beta^2}{2\lambda}\norm{\dot{\xi}}^2$.
+
+\section{Conditional Sampled-Loop Stability and Coordinate Conjugacy}
+Let $X=(x, z_{\rm int})$ include controller integrator memory, and let $F_{p,r}$
+be the \emph{actual} one-sample ZOH closed-loop map (integrating the continuous
+plant over $[0,\Delta t]$ with clipping and anti-windup) with equilibrium
+$X^*_{p,r}$. For an invertible chart $S_{p,r}$ and $P\succ 0$, set
+$d_{p,r}(X,X^*) = \norm{S_{p,r}(X)-S_{p,r}(X^*)}_P$.
+
+\begin{theorem}[Residual-aware invariant sampled region]\label{thm:sampled}
+Fix a physical domain $\mathcal{D}$ and radius $R>0$. Suppose uniformly for all
+$(p,r)\in\mathcal{S}$ and $X$ with $d_{p,r}(X,X^*_{p,r})\le R$:
+(i)~$S_{p,r}$ and $S_{p,r}^{-1}$ are well defined;
+(ii)~$d_{p,r}(F_{p,r}(X),X^*_{p,r})\le \rho\,d_{p,r}(X,X^*_{p,r})+\epsilon$
+with uniform $\rho\in[0,1)$ and $\epsilon\ge 0$; and
+(iii)~the $R$-sublevel stays inside $\mathcal{D}$ with state and actuator
+constraints satisfied throughout each hold interval.
+If $\epsilon\le(1-\rho)R$, the $R$-sublevel is forward invariant and
+\begin{equation}\label{eq:sampled-iter}
+  d_{p,r}(X_k,X^*_{p,r}) \le \rho^k d_{p,r}(X_0,X^*_{p,r}) + \epsilon\,\frac{1-\rho^k}{1-\rho},
+\end{equation}
+with ultimate tube radius $\epsilon/(1-\rho)$ (geometric convergence when $\epsilon=0$).
+\end{theorem}
+\begin{proof}
+At the boundary, $\rho R + \epsilon \le R$, giving forward invariance by
+induction; iterating the scalar contraction recurrence yields \eqref{eq:sampled-iter}.
+\end{proof}
+
+\paragraph{Coordinate Conjugacy.} If a frozen controller issues the same
+physical command regardless of the internal chart, changing coordinates by
+$z = S_p(X)$ yields $\widetilde{F}_{p,r}=S_p\circ F_{p,r}\circ S_p^{-1}$.
+For any linear shear and quadratic $P$, the pulled-back metric
+$P_z = S_p^{-T} P S_p^{-1}$ satisfies $\norm{S_p(X-X^*)}_{P_z}\equiv\norm{X-X^*}_P$
+identically, preserving the exact physical certified region. Hence a learned
+chart cannot improve physical closed-loop trajectories unless it actually enters
+the control law, nor can it enlarge an unrestricted Lyapunov region by
+reparameterization alone.
+
+\section{Empirical Evidence Summary and Portable Toolkit}
+Table~\ref{tab:evidence} summarizes the principal empirical outcomes across
+measured industrial and laboratory benchmarks alongside controlled physical
+simulations (also available in machine-readable form in
+\texttt{examples/reported\_results.json}).
+The companion repository packages the reusable methodology into the installable
+\texttt{normalform\_toolkit} library and eight self-contained executable
+Jupyter notebooks covering data contracts, leak-free baselines, geometric
+audits, neural normal-form architectures, multi-horizon paired statistics,
+matched ZOH control trials, conditional verification, and a portability
+demonstration on Prof.\ A.~Bisoffi's Lecture Notes Section~19.2 nonlinear oscillator
+($\dot{x}_1 = a\sin x_2,\ \dot{x}_2 = -x_1^2 + u$).
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\caption{Summary of empirical benchmark results across measured datasets and synthetic physical-plant studies. Lower errors are better.}
+\label{tab:evidence}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{36mm}>{\raggedright\arraybackslash}p{62mm}>{\raggedright\arraybackslash}p{46mm}@{}}
+\toprule
+Study & Primary Quantitative Result & Scientific Scope / Verdict \\
+\midrule
+DaISy Power-Plant Audit & Leading column is a sample index; under chronological embargo splits, ridge ARX lost to persistence on 2/3 channels & Schema/leakage audit; full physical state unavailable \\
+InTaSet 2025 Measured Four-Tank & 20\,s NRMSE: unconstrained neural $0.506157$ vs.\ linear ridge $0.211560$ (300\,s: $1.5096$ vs.\ $0.8028$) & Negative offline forecast; structural targets failed \\
+KUKA KR300 Measured Robot & 10-step NRMSE: neural $0.12369$ vs.\ nonlinear ridge $0.12599$ ($-1.83\%$); full-run: $0.87275$ vs.\ $0.84505$ ($+3.28\%$) & Mixed horizons; offline ID only, no hardware control \\
+Synthetic Midpoint Invertible NF & 24 fresh nominal tank runs: 10-step full-state MSE $0.000582$ vs.\ affine $0.000862$ ($17.8\%$ RMSE gain, 95\% CI $3.7\%$--$26.8\%$) & Positive nominal forecast; physics $\sqrt{h}$ ridge still leads \\
+Tank Sampled PI Certificate & Uniform numerical $P$-radius $2.2179\times10^{-4}$ ($\le 0.01075$\,mm height shift, via spectral envelope bounds); identical across charts & Small local numerical region; conjugacy verified \\
+Tank Internal Feedback Trial & 63 feasible shifted plants: PI $0.22960$\,cm, analytical $0.24156$\,cm, learned $0.24148$\,cm (gain $+0.031\%$, CI $[-0.28\%,+0.41\%]$) & Predeclared $5\%$ learned-chart gate failed \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusion and Future Directions}
+A rigorous bridge between deep learning and nonlinear control requires
+separating geometric identities, multi-step predictive accuracy, and physical
+closed-loop verification. While exact invertible coupling charts, RK2 latent
+integration, and operator-norm-bounded contracting internal laws cure many
+structural flaws of unconstrained autoencoders, our negative real-data and
+closed-loop results demonstrate that structural elegance does not automatically
+outperform strong physical or regression baselines. Achieving a decisive
+representation-specific advantage for a new plant requires either a
+verification method that certifies a materially larger physical region at lower
+cost than direct baselines, or a feedback/observer law in which learned
+internal features demonstrably improve physical closed-loop performance under
+matched budgets.
+
+\begingroup\small
+\begin{thebibliography}{18}
+\bibitem{notes_forms} A.~Bisoffi, \emph{Special Nonlinear Forms and Relative Degree}, Lecture Notes based on Blackboard Session, \emph{Nonlinear Control Systems}, Politecnico di Milano, Dec.\ 4, 2025.
+\bibitem{notes_stab} A.~Bisoffi, \emph{Nonlinear Control: State-Feedback Stabilization (Lectures 23--25) + Detailed Hand Derivations}, \emph{Nonlinear Control Systems} Course Notes, Politecnico di Milano.
+\bibitem{notes_webeep} A.~Bisoffi, \emph{Feedback Linearization for Backstepping---Worked Example}, WeBeep Course Handout, \emph{Nonlinear Control Systems}, Politecnico di Milano.
+\bibitem{montiglio2026report} L.~Montiglio, ``Learning Normal-Form Coordinates for Nonlinear MIMO Control: An Autoencoder Approach to Coordinate Transformation and Structured Dynamics,'' Project Report, Mathematical Engineering, Politecnico di Milano, Oct.\ 2026.
+\bibitem{isidori1995} A.~Isidori, \emph{Nonlinear Control Systems}, 3rd ed., Springer-Verlag, 1995.
+\bibitem{khalil2002} H.~K.~Khalil, \emph{Nonlinear Systems}, 3rd ed., Prentice Hall, 2002.
+\bibitem{sastry1999} S.~Sastry, \emph{Nonlinear Systems: Analysis, Stability, and Control}, Springer, 1999.
+\bibitem{slotine1991} J.-J.~E.~Slotine and W.~Li, \emph{Applied Nonlinear Control}, Prentice Hall, 1991.
+\bibitem{nijmeijer1990} H.~Nijmeijer and A.~J.~van der Schaft, \emph{Nonlinear Dynamical Control Systems}, Springer, 1990.
+\bibitem{goodfellow2016} I.~Goodfellow, Y.~Bengio, and A.~Courville, \emph{Deep Learning}, MIT Press, 2016.
+\bibitem{johansson2000} K.~H.~Johansson, ``The quadruple-tank process: A multivariable laboratory process with an adjustable zero,'' \emph{IEEE Trans.\ Control Syst.\ Technol.}, 8(3), 456--465, 2000.
+\bibitem{lohmiller1998} W.~Lohmiller and J.-J.~E.~Slotine, ``On contraction analysis for non-linear systems,'' \emph{Automatica}, 34(6), 683--696, 1998.
+\bibitem{sontag1989} E.~D.~Sontag, ``A `universal' construction of Artstein's theorem on nonlinear stabilization,'' \emph{Systems \& Control Letters}, 13(2), 117--123, 1989.
+\bibitem{sontag2008} E.~D.~Sontag, ``Input to state stability: Basic concepts and results,'' in \emph{Nonlinear and Optimal Control Theory}, Springer LNM~1932, 163--220, 2008.
+\bibitem{chen2018} R.~T.~Q.~Chen, Y.~Rubanova, J.~Bettencourt, and D.~Duvenaud, ``Neural ordinary differential equations,'' \emph{NeurIPS}, 2018.
+\bibitem{dinh2017} L.~Dinh, J.~Sohl-Dickstein, and S.~Bengio, ``Density estimation using Real NVP,'' \emph{ICLR}, 2017.
+\bibitem{miyato2018} T.~Miyato, T.~Kataoka, M.~Koyama, and Y.~Yoshida, ``Spectral normalization for generative adversarial networks,'' \emph{ICLR}, 2018.
+\bibitem{jaffe2024} J.~Jaffe, A.~Davydov, A.~Jadbabaie, and F.~Bullo, ``Learning neural contracting dynamics: Extended linearization and global guarantees,'' \emph{NeurIPS}, 2024.
+\bibitem{revay2024} M.~Revay, R.~Wang, and I.~R.~Manchester, ``Recurrent equilibrium networks: Flexible dynamic models with guaranteed stability and robustness,'' \emph{IEEE Trans.\ Autom.\ Control}, 69(5), 2855--2870, 2024.
+\bibitem{carinena2007} J.~F.~Cari\~nena, J.~Grabowski, and G.~Marmo, ``Lie--Scheffers systems: A geometric approach,'' arXiv:math-ph/0610013, 2007.
+\bibitem{intaset2025} S.~A.~Putri et al., ``InTaSet: A benchmark dataset for data-driven system identification and fault detection in an interconnected water system,'' Zenodo, 2025, doi:10.5281/zenodo.17652851.
+\bibitem{weigand2022} J.~Weigand, J.~G\"otz, J.~Ulmen, and M.~Ruskowski, ``Dataset and baseline for an industrial robot identification benchmark,'' 2022, doi:10.26204/data/5.
+\end{thebibliography}
+\endgroup
+\end{document}
